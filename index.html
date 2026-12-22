@@ -51,14 +51,18 @@ const MATCHUP={"Baxia":["Antiheal bawaan mengurangi pemulihan Ruby.","Jangan ber
   const teamHeal=heals.some(x=>['team_heal','ally_heal','global_heal'].includes(x)),heal=teamHeal?3:heals.length?2:0;
   const shield=num(h.durabilityProfile?.shield),control=Math.min(3,num(h.interrupt)),physical=damage.includes('physical')?1+burst*.6+num(h.damageProfile?.basicAttackDps)*.35:0,magic=damage.includes('magic')?1+burst*.65+num(h.damageProfile?.sustainedDps)*.2:0;
   const ranged=roles.some(x=>['marksman','mage'].includes(x)),engage=m.engage||[],kite=Math.min(3,(ranged?1.1:0)+num(h.poke)*.45+mobility*.35+(engage.some(x=>/kite|zone_denial|anti_dive/.test(x))?1:0));
-  const cleanseCC=(h.controlProfile||[]).some(x=>x.purifiable===true&&x.interruptsChannel===true),suppression=cc.includes('suppress')||cc.includes('area_lock');
+  const controls=h.controlProfile||[],controlTypes=[...new Set([...cc,...controls.map(x=>x.type)])];
+  const cleanseCC=controls.some(x=>x.purifiable===true&&!['slow','suppress','suppression'].includes(x.type));
+  const suppression=controlTypes.some(x=>['suppress','suppression'].includes(x));
+  const specialLock=suppression||controlTypes.some(x=>['area_lock','dash_restriction'].includes(x))||controls.some(x=>x.purifiable===false&&x.type!=='slow');
+  const slow=controlTypes.includes('slow');
   const dashBlock=cc.includes('dash_restriction')||engage.some(x=>/dash_restriction|dash_interrupt/.test(x))||name==='Phoveus';
   const antiheal=h.antihealProfile?.innate?1:0,trueThreat=damage.includes('true')?1:0;
   const custom=MATCHUP[name];
   const threat=custom?.[0]||[h.kit,antiheal?'Antiheal bawaan menurunkan pemulihan.':null,dashBlock?'Mobilitas Ruby dapat dibatasi.':null,trueThreat?'True damage tidak tertahan armor biasa.':null].filter(Boolean).join(' ');
-  const response=custom?.[1]||(suppression?'Jaga jarak dari kontrol khusus; jangan andalkan Purify.':dashBlock?'Tunggu zona anti-dash habis sebelum masuk.':kite>=2?'Gunakan S1 dari tepi, flank; simpan S3 untuk saat target dalam jangkauan.':burst>=2?'Pancing burst sebelum commit; gunakan dash pasif untuk reposisi.':control>=2?'Tunggu kontrol utama, kemudian sambung S2 dan S3.':'Trade dengan S1, jaga HP dan cari kesempatan memakai skill mengenai beberapa target.');
+  const response=custom?.[1]||(specialLock?'Jaga jarak dari kontrol khusus; jangan andalkan Purify.':dashBlock?'Tunggu zona anti-dash habis sebelum masuk.':kite>=2?'Gunakan S1 dari tepi, flank; simpan S3 untuk saat target dalam jangkauan.':burst>=2?'Pancing burst sebelum commit; gunakan dash pasif untuk reposisi.':control>=2?'Tunggu kontrol utama, kemudian sambung S2 dan S3.':'Trade dengan S1, jaga HP dan cari kesempatan memakai skill mengenai beberapa target.');
   const ally=custom?.[2]||(num(h.setup)>=2?'Sambung S2/S3 setelah CC teman, hindari menumpuk semua stun.':ranged?'Peel diver, tarik target ke jangkauan serangan teman.':heal>=3?'Tetap dalam jangkauan bantuan heal saat masuk.':'Kelompokkan target untuk damage area dan jaga jalur keluar.');
-  return {...h,name,ruby:{name,roles,damage,cc,mobility,burst,kite,control,cleanseCC,heal,shield,frontline,setup:num(h.setup),peel:num(h.peel),antiheal,trueThreat,suppression,dashBlock,physical,magic,access:num(h.access),teamHeal,aa:num(h.damageProfile?.basicAttackDps)>=2||damage.includes('basic_attack'),magicDPS:damage.includes('magic')&&(num(h.damageProfile?.sustainedDps)>=1.5||damage.some(x=>/multi_hit|continuous|burn/.test(x))),threat,response,ally}};
+  return {...h,name,ruby:{name,roles,damage,cc,mobility,burst,kite,control,cleanseCC,specialLock,slow,heal,shield,frontline,setup:num(h.setup),peel:num(h.peel),antiheal,trueThreat,suppression,dashBlock,physical,magic,access:num(h.access),teamHeal,aa:num(h.damageProfile?.basicAttackDps)>=2||damage.includes('basic_attack'),magicDPS:damage.includes('magic')&&(num(h.damageProfile?.sustainedDps)>=1.5||damage.some(x=>/multi_hit|continuous|burn/.test(x))),threat,response,ally}};
  });
  const DATA={patch:CORE.hero.patch,heroes,items:Object.fromEntries(Object.entries(POLICY).map(([n,v])=>{const x=Object.values(CORE.item.items).find(i=>i.name===n);return [n,{...x,...v,imgs:itemUrls(x)}]}))};
  document.querySelector('.sub').textContent=`${heroes.length} profil · ${Object.keys(DATA.items).length} item · ${status} · 4/4`;
@@ -90,7 +94,7 @@ function renderTeam(t){
   const n=names[i];return n?`<button type="button" class="slot chosen" data-remove="${i}" title="Hapus ${esc(n)}">${face(heroUrls(n),n)}<span>${esc(n)}</span><b class="x">×</b></button>`:`<span class="slot blank">+</span>`;
  }).join('');
  byId(t+'Slots').querySelectorAll('button[data-remove]').forEach(b=>b.onclick=()=>{
-  selected[t].splice(Number(b.dataset.remove),1); renderTeam('enemy');renderTeam('ally');bootsSold=false;autoBuild();
+  selected[t].splice(Number(b.dataset.remove),1); renderTeam('enemy');renderTeam('ally');if(t==='enemy')bootsSold=false;autoBuild();
  });
  const isFull=names.length>=limit;
  byId(t+'Search').style.display=isFull?'none':'';
@@ -101,42 +105,44 @@ function renderTeam(t){
  const matchDiv=byId(t+'Matches');
  matchDiv.innerHTML=names.length>=limit?'<div class="tip">Slot penuh. Hapus hero untuk mengganti.</div>':matches.map(h=>`<button type="button" class="suggest" data-name="${esc(h.name)}">${face(heroUrls(h.name),h.name,true)}<span>${esc(h.name)}</span>${h.tier==='S'||h.tier==='A'?`<i class="tier">${h.tier}</i>`:(h.proMeta?'<i class="tier">PRO</i>':'')}</button>`).join('');
  matchDiv.querySelectorAll('button[data-name]').forEach(b=>b.onclick=()=>{
-  names.push(b.dataset.name);byId(t+'Search').value='';renderTeam('enemy');renderTeam('ally');bootsSold=false;autoBuild();
+  names.push(b.dataset.name);byId(t+'Search').value='';renderTeam('enemy');renderTeam('ally');if(t==='enemy')bootsSold=false;autoBuild();
  });
 }
 ['enemy','ally'].forEach(t=>{byId(t+'Search').addEventListener('input',()=>renderTeam(t));renderTeam(t)});
 let bootsSold=false;
-function analyze(){
- const e=selected.enemy.map(n=>H.get(n).ruby),a=selected.ally.map(n=>H.get(n).ruby);
+// Enemy-First: recommendation accepts only enemies and the boots mode.
+function recommend(e,sold){
  const total=(xs,k)=>xs.reduce((s,h)=>s+(h[k]||0),0),cnt=f=>e.filter(f).length,avg=k=>total(e,k)/Math.max(1,e.length);
  const phys=total(e,'physical'),magic=total(e,'magic'),trueD=total(e,'trueThreat'),anti=total(e,'antiheal'),sup=cnt(h=>h.suppression),dash=cnt(h=>h.dashBlock),cc=cnt(h=>h.control>=2),cleanse=cnt(h=>h.cleanseCC),kite=cnt(h=>h.kite>=1.8),burst=cnt(h=>h.burst>=2),aa=cnt(h=>h.aa||h.roles.includes('marksman')||['Argus','Freya','Sun','Aulus'].includes(h.name)),magicDPS=cnt(h=>h.magicDPS||['Gord','Cyclops','Valir','Zhask','Lunox','Natan','Lylia',"Chang'e"].includes(h.name));
  const pBurst=cnt(h=>h.physical>0&&h.burst>=2),mBurst=cnt(h=>h.magic>0&&h.burst>=2),tank=cnt(h=>h.frontline>=2||h.shield>=2),close=cnt(h=>h.access>=2||h.frontline>=1.3||h.roles.includes('fighter'));
- const sustain=total(e,'heal')+total(e,'shield')*.6,hardHeal=sustain>=4||e.some(h=>h.teamHeal||h.heal>=2&&h.frontline>=2),covered=a.some(h=>h.antiheal),front=total(a,'frontline'),setup=total(a,'setup'),needsFront=a.length>=2&&front<2.5,allyCleanse=a.some(h=>h.name==='Diggie');
+ const sustain=total(e,'heal')+total(e,'shield')*.6,hardHeal=sustain>=4||e.some(h=>h.teamHeal||h.heal>=2&&h.frontline>=2);
+ const lock=cnt(h=>h.specialLock),slow=cnt(h=>h.slow),dive=cnt(h=>h.access>=2&&(h.burst>=2||h.roles.includes('assassin')));
+ const lethalCleanse=cnt(h=>h.cleanseCC&&(h.burst>=3||h.burst>=2&&h.access>=2));
  const heavyMagic=magic>=2&&magic>phys*1.15,heavyPhys=phys>=2&&phys>magic*1.15,hardCC=cc>=3,pressure=burst>=3||cc>=3;
+ const needsDefense=pressure||dive>=2||lock>0;
  const boots=hardCC||heavyMagic||mBurst>=2?'Tough Boots':heavyPhys||aa>=2?'Warrior Boots':'Magic Boots';
  const score={
  'Oracle':5+close*.65+(anti?-2.6:1.4)+Math.min(magic,5)*.4,
- 'Brute Force Breastplate':4+kite*.65+cc*.45+(needsFront?1:0),
- 'Dominance Ice':hardHeal?8+aa*.8+(needsFront?1:0):aa>=2?5+aa*.75: -10,
- 'Sea Halberd':hardHeal?9+(needsFront?-2:1)+tank*.6+(covered?-3:0):-10,
+ 'Brute Force Breastplate':4+kite*.65+cc*.45+(needsDefense?1:0),
+ 'Dominance Ice':hardHeal?8+aa*.8+(needsDefense?1:0):aa>=2?5+aa*.75: -10,
+ 'Sea Halberd':hardHeal?9+(needsDefense?-2:1)+tank*.6:-10,
  'Antique Cuirass':1+Math.min(phys,8)*.65+pBurst*1.5+(heavyPhys?2:0),
  "Athena's Shield":1+Math.min(magic,8)*.65+mBurst*1.7+(heavyMagic?2:0),
  'Radiant Armor':1+Math.min(magic,8)*.5+magicDPS*2+(heavyMagic?1.5:0),
  'Blade Armor':aa>=2?2+aa*2.1:0,
- 'Immortality':3+burst*.9+sup*1.1+dash*.35,
+ 'Immortality':3+burst*.9+lock*1.1+dash*.35,
  'Guardian Helmet':2+trueD*2.1+(anti?-1:0),
- 'Hunter Strike':4+kite*.85+(needsFront?-1.4:1.2),
- 'Malefic Roar':2+tank*2.5+(needsFront?-1:1),
- 'Endless Battle':4+close*.2+(needsFront?0:1),
- 'Thunder Belt':3+close*.7+(needsFront?1:0)-kite*.55
+ 'Hunter Strike':4+kite*.85+(needsDefense?-1.4:1.2),
+ 'Malefic Roar':2+tank*2.5+(needsDefense?-1:1),
+ 'Endless Battle':4+close*.2+(needsDefense?0:1),
+ 'Thunder Belt':3+close*.7+(needsDefense?1:0)-kite*.55
  };
  if(anti){score['Immortality']+=1;score['Antique Cuirass']+=phys>magic?1:0;score["Athena's Shield"]+=magic>phys?1:0;}
- if(covered){score['Dominance Ice']-=hardHeal?2:0;}
  for(const n of Object.keys(score)){
   const st=I[n].stats||{};score[n]+=Math.min(1.5,num(st.hp)/600)+Math.min(1.5,num(st.spellVampPct)/8)+Math.min(1,num(st.cooldownReductionPct)/10);
  }
  const antiItems=['Dominance Ice','Sea Halberd'],magicItems=["Athena's Shield",'Radiant Armor'],defItems=['Antique Cuirass',...magicItems,'Blade Armor','Immortality','Guardian Helmet','Dominance Ice','Brute Force Breastplate'];
- const requiredHeal=hardHeal&&(!covered||sustain>=8||e.some(h=>h.teamHeal));
+ const requiredHeal=hardHeal;
  const bestAnti=score['Dominance Ice']>=score['Sea Halberd']?'Dominance Ice':'Sea Halberd';
  const directDef=defItems.filter(n=>n!=='Dominance Ice'||hardHeal||aa>=2).sort((x,y)=>score[y]-score[x]);
  const order=[boots,'War Axe'];
@@ -163,25 +169,34 @@ function analyze(){
  while(order.length<6){const n=pick(order);if(!n)break;order.push(n);}
  // Late purchase must preserve slots 2–6 and replace only boots.
  const replacement=pick(order.slice(1),true);
- if(bootsSold&&replacement){order.shift();order.push(replacement);}
+ if(sold&&replacement){order.shift();order.push(replacement);}
  let talent1='firmness',talentReason='';
  const itemCDR=knownCDR(order);
- if(kite>=3&&setup<4&&!pressure){talent1='agility';talentReason='Agility: akses target dan reposisi saat kiting tinggi.'}
+ if(kite>=3&&!pressure){talent1='agility';talentReason='Agility: akses target dan reposisi saat kiting tinggi.'}
  else if(itemCDR<35&&burst<=1&&cc<=1&&(!heavyPhys&&!heavyMagic||e.length<=1)){talent1='inspire';talentReason='Inspire: tambah CDR untuk rotasi CC dan sustain.'}
  const talents=[talent1,'festival-of-blood','brave-smite'];
  const change=talent1!=='firmness';
  const cdr=Math.min(40,itemCDR+num(CORE.emblem.talents[talent1]?.parameters?.cooldownReductionPct)),partialCDR=order.some(n=>!Number.isFinite(I[n]?.stats?.cooldownReductionPct));
- const spell=cleanse>=3&&!allyCleanse&&sup===0?'Purify':kite>=3||dash>=1||sup>=1||close<=1?'Flicker':close>=2&&(aa>=2||burst>=2||close>=3)?'Vengeance':'Flicker';
- const spellReason=spell==='Purify'?'Bersihkan CC yang bisa dilepas agar skill terus berputar.':spell==='Vengeance'?'Kurangi tekanan damage saat dikeroyok dari dekat.':'Reposisi, tarik target, atau keluar dari fight.';
+ const purgeThreat=cleanse>=3||cleanse>=2&&(burst>=2||slow>=3||dive>=2)||lethalCleanse>=1&&(cleanse>=2||dive<3);
+ const needPurify=purgeThreat&&(lock<3||cleanse>lock||lethalCleanse>=2);
+ const spell=needPurify?'Purify':kite>=3||slow>=3&&kite>=2||dash>=1||lock>=1||close<=1?'Flicker':close>=2&&(aa>=2||burst>=2||dive>=2||close>=3)?'Vengeance':'Flicker';
+ const spellReason=(spell==='Purify'?'Bersihkan CC yang bisa dilepas agar skill terus berputar.':spell==='Vengeance'?'Kurangi tekanan burst dan dive saat dikeroyok dari dekat.':'Reposisi, tarik target, atau keluar sebelum terjebak slow dan kontrol.')+(sup?' Purify tidak menghapus suppression.':lock?' Waspadai restriksi khusus yang tidak bisa dibersihkan.':'');
  const spellTiming=spell==='Purify'?'Pakai saat CC yang bisa dibersihkan mengenai Ruby; tidak menghapus suppression atau restriksi khusus.':spell==='Vengeance'?'Aktifkan sebelum fokus damage masuk ketika masih bisa mengenai target dengan skill.':'Simpan untuk angle tarikan S3 atau escape; jangan buang jika lawan punya kontrol anti-dash.';
  const label=heavyMagic?'Anti magic':heavyPhys?'Anti physical':hardCC?'Heavy CC':tank>=3?'Anti frontline':'Seimbang';
- return {order,talents,spell,spellReason,spellTiming,change,talentReason,replacement,cdr,partialCDR,phys,magic,cc,kite,burst,sustain,anti,sup,dash,trueD,hardHeal,requiredHeal,covered,needsFront,setup,hardCC,label,e,a};
+ return {order,talents,spell,spellReason,spellTiming,change,talentReason,replacement,cdr,partialCDR,phys,magic,cc,kite,burst,sustain,anti,sup,dash,trueD,hardHeal,requiredHeal,needsDefense,lock,slow,dive,hardCC,label,e};
+}
+function analyze(){
+ const r=recommend(selected.enemy.map(n=>H.get(n).ruby),bootsSold);
+ const a=selected.ally.map(n=>H.get(n).ruby),total=k=>a.reduce((v,h)=>v+(h[k]||0),0);
+ const synergy=[...(a.length>=2&&total('frontline')<2.5?['Frontline terbatas: Ruby perlu menahan ruang, bukan dive sendirian.']:[]),...(total('setup')>=4?['Sambung S2/S3 setelah setup teman agar CC tidak bertumpuk.']:[]),...(total('peel')>=3?['Manfaatkan peel teman untuk reposisi dan rotasi skill.']:[]),...(a.some(h=>h.antiheal)?['Antiheal teman membantu tekanan sustain; kebutuhan pribadi tetap berdasarkan musuh.']:[]),
+  ...a.map(h=>h.name+' + Ruby: '+h.ally)];
+ return {...r,synergy};
 }
 function noteFor(id,r){
  const map={'War Axe':'Fondasi damage dan sustain untuk trade panjang.',"Queen's Wings":'Menahan tekanan saat HP rendah dan bantu spell vamp; jangan tunggu terlalu kritis.','Warrior Boots':'Pertahanan fisik awal menghadapi damage physical.','Tough Boots':'Magic defense dan pengurangan durasi CC yang memenuhi syarat.','Magic Boots':'Rotasi skill lebih cepat saat defense awal tidak mendesak.','Dominance Ice':'Antiheal defensif; perhatikan pemicu pasif patch aktif.','Sea Halberd':'Antiheal ofensif melalui damage skill area.','Antique Cuirass':'Menghadapi physical skill; tidak langsung mengurangi true damage.',"Athena's Shield":'Menghadapi magic burst. Masuk saat pasif siap.','Radiant Armor':'Menghadapi magic damage berulang.','Blade Armor':'Menghadapi basic attack physical/crit; bukan solusi true damage.','Guardian Helmet':'HP dan pemulihan di luar fight, bukan sumber spell vamp.','Oracle':'Mendukung pemulihan Ruby, tetapi tidak menghapus antiheal.','Brute Force Breastplate':'Rotasi skill dan mobilitas untuk fight panjang.','Immortality':'Kesempatan kedua saat menjadi fokus musuh.','Hunter Strike':'Physical damage, CDR, dan mobilitas untuk mendekati target.','Malefic Roar':'Physical penetration menghadapi armor tinggi.','Endless Battle':'Opsi hybrid sustain dan damage; manfaatkan basic attack di sela skill saat aman.','Thunder Belt':'Opsi defense bertahap untuk fight dekat; lebih baik dibeli cukup awal.'};
  return map[id]||I[id].desc;
 }
-function tags(r){return ['CDR '+r.cdr+'%'+(r.partialCDR&&r.cdr<40?'+':''),r.label,r.requiredHeal?'Antiheal':r.hardHeal&&r.covered?'Antiheal tim':'Sustain',...(r.anti?['! Antiheal musuh']:[]),...(r.sup?['Kontrol khusus']:[]),...(r.dash?['Anti-dash']:[]),...(r.trueD>=2?['True damage']:[]),...(r.kite>=3?['Kiting tinggi']:[])];}
+function tags(r){return ['CDR '+r.cdr+'%'+(r.partialCDR&&r.cdr<40?'+':''),r.label,r.requiredHeal?'Antiheal':'Sustain',...(r.anti?['! Antiheal musuh']:[]),...(r.lock?['Kontrol khusus']:[]),...(r.dash?['Anti-dash']:[]),...(r.trueD>=2?['True damage']:[]),...(r.kite>=3?['Kiting tinggi']:[])];}
 function profileChip(name){
  const h=H.get(name),x=h.ruby,p=h.patchChange;
  return `<details class="heroline"><summary>${esc(name)} · ${esc(h.role)} · ${esc(x.damage.join('/'))}</summary><div class="profile"><p><b>Kit:</b> ${esc(h.kit)}</p><p><b>CC:</b> ${esc(x.cc.join(', ')||'—')} · Burst ${x.burst}/3 · Mobilitas ${x.mobility}/3</p><p><b>Ancaman:</b> ${esc(x.threat)}</p><p><b>Respons Ruby:</b> ${esc(x.response)}</p><p><b>Sinergi:</b> ${esc(x.ally)}</p>${p?.summary?`<p><b>Patch ${esc(p.version)} · ${esc(p.status)}:</b> ${esc(p.summary)}</p>`:''}</div></details>`;
@@ -190,14 +205,15 @@ function build(shouldScroll=false){
  const r=analyze(),emblem=CORE.emblem.emblems.fighter;
  const explain=r.order.map((id,index)=>`<div class="why"><b>${index+1}. ${esc(I[id].name)}</b><span>${esc(noteFor(id,r))}</span></div>`).join('');
  const enemyProfiles=selected.enemy.map(profileChip).join(''),allyProfiles=selected.ally.map(profileChip).join('');
- const synergy=[...(r.needsFront?['Frontline terbatas: Ruby perlu menahan ruang, bukan dive sendirian.']:[]),...(r.sup?['Kontrol khusus: jangan mengandalkan Purify untuk melepas suppression atau restriksi area.']:[]),...(r.anti?['Antiheal bawaan musuh: jangan mengandalkan pemulihan saja, keluar saat skill cooldown.']:[]),...(r.dash?['Waspadai anti-dash; gunakan pasif untuk reposisi hanya saat aman.']:[]),...r.a.map(h=>h.name+' + Ruby: '+h.ally)];
+ const synergy=[...(r.lock?['Kontrol khusus: jangan mengandalkan Purify untuk melepas suppression atau restriksi area.']:[]),...(r.anti?['Antiheal bawaan musuh: jangan mengandalkan pemulihan saja, keluar saat skill cooldown.']:[]),...(r.dash?['Waspadai anti-dash; gunakan pasif untuk reposisi hanya saat aman.']:[]),...r.synergy];
  const spell=CORE.spell.spells[r.spell.toLowerCase()];
  const talentLabel=r.talents.map((id,i)=>`${i===0&&r.change?'<b class="urgent" title="'+esc(r.talentReason)+'">! '+esc(CORE.emblem.talents[id].name)+'</b>':esc(CORE.emblem.talents[id].name)}`).join(' / ');
  byId('result').innerHTML=`<div class="row-title"><b>Build Item</b><button id="bootsToggle" class="linkbtn" type="button" aria-pressed="${bootsSold}" ${!r.replacement?'disabled':''}>${bootsSold?'Pakai sepatu':'Jual sepatu'}</button></div><div class="chips">${tags(r).map(t=>`<span class="pill">${esc(t)}</span>`).join('')}</div><div class="itemgrid">${r.order.map((id,ix)=>`<div class="item"><span class="num">${ix+1}</span>${face(I[id].imgs,I[id].name)}<b>${esc(I[id].name)}</b><small>${esc(I[id].desc)}</small></div>`).join('')}</div><div class="emblem-line">${urls(emblem).length?face(urls(emblem),emblem.name,true):''}<div class="emblem-text"><div class="micro"><b>Emblem:</b> ${esc(emblem.name)} · ${talentLabel}</div>${r.change?`<div class="tiny urgent">${esc(r.talentReason)}</div>`:''}</div></div><div class="profile spell-row">${face(urls(spell),spell.name)}<div><b>Battle Spell: ${esc(spell.name)}</b><p>${esc(r.spellReason)}</p><details><summary>Baca lengkap</summary><p>${esc(spell.effect||'Efek belum tercatat di Core.')}</p><p><b>Timing:</b> ${esc(r.spellTiming)}</p></details></div></div><details><summary>Kenapa pilih item ini?</summary>${explain}${r.partialCDR?'<p class="tip">CDR bertanda + berarti sebagian data item belum lengkap di Core; nilai merupakan minimum tercatat.</p>':''}</details><details><summary>Analisis hero (${selected.enemy.length} musuh + ${selected.ally.length} teman)</summary><div class="tiny-head">Musuh</div>${enemyProfiles||'<div class="tip">Belum ada hero.</div>'}<div class="tiny-head">Teman</div>${allyProfiles||'<div class="tip">Belum ada hero.</div>'}</details><details><summary>Sinergi & counter draft</summary>${synergy.map(x=>`<div class="why">${esc(x)}</div>`).join('')||'Belum ada interaksi khusus.'}</details>`;
  byId('bootsToggle').onclick=()=>{bootsSold=!bootsSold;build(false);};
  if(shouldScroll)byId('result').scrollIntoView({behavior:'smooth',block:'start'});return r;
 }
-function autoBuild(){if(!selected.enemy.length&&!selected.ally.length){bootsSold=false;byId('result').innerHTML='<div class="empty">Pilih hero musuh atau teman.</div>';return;}build(false);}
+function autoBuild(){build(false);}
+autoBuild();
 function renderDeepList(){
  const q=byId('deepSearch').value.trim().toLowerCase();
  byId('deepList').innerHTML=DATA.heroes.filter(h=>h.name.toLowerCase().includes(q)).map(h=>`<button class="dbhero" type="button" data-name="${esc(h.name)}">${face(heroUrls(h.name),h.name,true)}<span>${esc(h.name)}</span></button>`).join('');

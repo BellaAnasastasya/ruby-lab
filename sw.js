@@ -1,4 +1,4 @@
-const CACHE='ruby-exp-lab-shell-v1';
+const CACHE='ruby-exp-lab-shell-v2';
 const ART='ruby-exp-lab-art-v1';
 const DATA='ruby-exp-lab-data-v1';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
